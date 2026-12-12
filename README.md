@@ -1,5 +1,7 @@
 # دردشة — Chat App
 
+> 🌐 **Portfolio:** [see this project in my 3D portfolio](https://thanoon-pro.netlify.app/app/chatapp) · [all my work](https://thanoon-pro.netlify.app/)
+
 A simple Arabic (RTL) chat app built with Flutter and Supabase.
 
 The home screen shows only what matters: your conversations, newest first, with unread badges.
