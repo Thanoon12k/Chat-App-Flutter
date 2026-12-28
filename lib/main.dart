@@ -109,6 +109,7 @@ class _TermsGateState extends State<_TermsGate> {
               title: const Text('أنا بالغ وأوافق على قواعد المجتمع')),
             FilledButton(onPressed: _agreed && !_busy ? _accept : null, child: const Text('أوافق وأتابع')),
           ],
+          TextButton(onPressed: () => _deleteRequest(context), child: const Text('طلب حذف الحساب والبيانات')),
           TextButton(onPressed: Repo.i.signOut, child: const Text('تسجيل الخروج')),
         ])),
       );
@@ -170,9 +171,29 @@ class _BannedScreen extends StatelessWidget {
         icon: Icons.block_rounded,
         title: 'تم إيقاف حسابك',
         subtitle: 'تواصل مع إدارة التطبيق لمزيد من المعلومات.',
-        action: FilledButton.tonal(
-            onPressed: Repo.i.signOut, child: const Text('تسجيل الخروج')),
+        action: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextButton(onPressed: () => _deleteRequest(context), child: const Text('طلب حذف الحساب والبيانات')),
+          FilledButton.tonal(onPressed: Repo.i.signOut, child: const Text('تسجيل الخروج')),
+        ]),
       ),
     );
+  }
+}
+
+
+// Deletion requests remain available to users who decline terms or are banned.
+Future<void> _deleteRequest(BuildContext context) async {
+  final confirmed = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+    title: const Text('طلب حذف الحساب والبيانات'),
+    content: const Text('إرسال طلب حذف حسابك والبيانات المرتبطة إلى الإدارة. الطلب ليس حذفاً فورياً.'),
+    actions: [TextButton(onPressed: () => Navigator.pop(d,false), child: const Text('إلغاء')),
+      FilledButton(onPressed: () => Navigator.pop(d,true), child: const Text('إرسال الطلب'))],
+  ));
+  if (confirmed != true || !context.mounted) return;
+  try {
+    await Repo.i.requestDeletion();
+    if (context.mounted) toast(context, 'تم استلام طلب الحذف للمراجعة');
+  } catch (_) {
+    if (context.mounted) toast(context, 'تعذر إرسال الطلب. حاول مرة أخرى');
   }
 }
