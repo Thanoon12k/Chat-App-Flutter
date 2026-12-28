@@ -152,7 +152,7 @@ using (user_id=(select auth.uid()) or (select public.chat_is_admin()));
 
 -- Apply the same terms and block checks to legacy clients calling these RPCs.
 create or replace function public.chat_start_direct(p_other uuid)
-returns uuid language plpgsql security definer set search_path = '' as $
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_id uuid; v_uid uuid := auth.uid(); v_key text;
 begin
   if v_uid is null then raise exception 'not authenticated'; end if;
@@ -169,11 +169,11 @@ begin
   insert into public.chat_members (conversation_id, user_id) values (v_id, v_uid), (v_id, p_other)
   on conflict do nothing;
   return v_id;
-end $;
+end $$;
 
 
 create or replace function public.chat_create_room(p_name text, p_description text default '', p_password text default null)
-returns uuid language plpgsql security definer set search_path = '' as $
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_id uuid; v_uid uuid := auth.uid();
 begin
   if v_uid is null then raise exception 'not authenticated'; end if;
@@ -186,11 +186,11 @@ begin
   returning id into v_id;
   insert into public.chat_members (conversation_id, user_id) values (v_id, v_uid);
   return v_id;
-end $;
+end $$;
 
 
 create or replace function public.chat_join_room(p_room uuid, p_password text default null)
-returns boolean language plpgsql security definer set search_path = '' as $
+returns boolean language plpgsql security definer set search_path = '' as $$
 declare v_hash text; v_uid uuid := auth.uid();
 begin
   if v_uid is null then raise exception 'not authenticated'; end if;
@@ -205,13 +205,13 @@ begin
   insert into public.chat_members (conversation_id, user_id) values (p_room, v_uid)
   on conflict do nothing;
   return true;
-end $;
+end $$;
 
 
 create or replace function public.chat_my_conversations()
 returns table (id uuid, kind text, title text, image_url text, other_user uuid,
                last_message text, last_message_at timestamptz, unread int)
-language sql stable security definer set search_path = '' as $
+language sql stable security definer set search_path = '' as $$
   select c.id, c.kind,
          coalesce(case when c.kind = 'direct' then op.name else c.name end, '—') as title,
          case when c.kind = 'direct' then op.avatar_url else c.image_url end as image_url,
@@ -236,7 +236,7 @@ language sql stable security definer set search_path = '' as $
    where me.user_id = (select auth.uid())
    and (c.kind <> 'direct' or not chat_safety_private.is_blocked(op.id))
    order by coalesce(visible.created_at,c.created_at) desc;
-$;
+$$;
 
 
 -- Terms required to create or alter profile content.
