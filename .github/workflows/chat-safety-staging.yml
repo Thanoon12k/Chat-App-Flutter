@@ -1,0 +1,20 @@
+name: Chat safety staging checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['play-readiness/chat-safety']
+permissions:
+  contents: read
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build apk --debug
