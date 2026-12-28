@@ -70,6 +70,19 @@ $$;
 revoke all on function chat_safety_private.media_path(text) from public, anon;
 grant execute on function chat_safety_private.media_path(text) to authenticated;
 
+-- Isolated helper to avoid RLS recursion between message INSERT and
+-- storage SELECT. It only answers ownership of the caller's own object path.
+create function chat_safety_private.owns_message_image(url text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select (select auth.uid()) is not null
+    and chat_safety_private.media_path(url) like (select auth.uid())::text || '/msg-%'
+    and exists (select 1 from storage.objects o
+      where o.bucket_id='chat-media' and o.name=chat_safety_private.media_path(url)
+        and o.owner_id=(select auth.uid())::text)
+$$;
+revoke all on function chat_safety_private.owns_message_image(text) from public,anon;
+grant execute on function chat_safety_private.owns_message_image(text) to authenticated;
+
 create policy "chat media authenticated reads" on storage.objects for select to authenticated
 using (bucket_id='chat-media' and (
   owner_id=(select auth.uid())::text
@@ -94,9 +107,7 @@ create policy "chat messages send by members" on public.chat_messages for insert
 with check (sender_id=(select auth.uid()) and public.chat_is_member(conversation_id)
   and chat_safety_private.has_terms() and not public.chat_is_banned()
   and chat_safety_private.may_send(conversation_id)
-  and (image_url is null or (chat_safety_private.media_path(image_url) like (select auth.uid())::text || '/msg-%'
-    and exists (select 1 from storage.objects o where o.bucket_id='chat-media'
-            and o.name=chat_safety_private.media_path(image_url) and o.owner_id=(select auth.uid())::text))));
+  and (image_url is null or chat_safety_private.owns_message_image(image_url)));
 
 -- Commons too: terms and block state apply to profile comments and reactions.
 drop policy "chat comments readable" on public.chat_profile_comments;
