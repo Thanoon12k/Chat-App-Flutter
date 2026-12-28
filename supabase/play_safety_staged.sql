@@ -248,4 +248,9 @@ with check(id=(select auth.uid()) and chat_safety_private.has_terms());
 drop policy "chat profile update own" on public.chat_profiles;
 create policy "chat profile update own" on public.chat_profiles for update to authenticated
 using (id=(select auth.uid())) with check(id=(select auth.uid()) and chat_safety_private.has_terms() and not public.chat_is_banned());
+-- The security-definer summaries expose only authorized message previews;
+-- don't allow ordinary REST select to disclose stale blocked text or hashes.
+revoke select on public.chat_conversations from anon, authenticated;
+grant select (id,kind,name,description,image_url,created_by,created_at,last_message_at)
+on public.chat_conversations to authenticated;
 commit;
