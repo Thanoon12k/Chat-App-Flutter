@@ -184,7 +184,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _requestDeletion() async {
     final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
       title: const Text('طلب حذف الحساب والبيانات'),
-      content: const Text('سيُرسل طلب حذف حسابك وملفك ورسائلك وصورك والبيانات المرتبطة إلى الإدارة. الطلب ليس حذفاً فورياً.'),
+      content: const Text('سيُرسل طلب حذف حسابك وملفك ورسائلك وصورك والبيانات المرتبطة إلى الإدارة. سيُوقف نشر محتوى جديد من حسابك أثناء المعالجة. الطلب ليس حذفاً فورياً.'),
       actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
         FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('إرسال طلب الحذف'))],
     ));
