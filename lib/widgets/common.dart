@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../data/repo.dart';
 
 /// Round avatar with a colored initial when there is no photo.
 class Avatar extends StatelessWidget {
@@ -31,10 +32,10 @@ class Avatar extends StatelessWidget {
         backgroundImage: const AssetImage('assets/images/avatar.png'),
       );
     }
-    return CircleAvatar(
+    Widget avatar(String? resolved) => CircleAvatar(
       radius: size / 2,
       backgroundColor: bg,
-      foregroundImage: url != null ? NetworkImage(url!) : null,
+      foregroundImage: resolved != null ? NetworkImage(resolved) : null,
       child: icon != null
           ? Icon(icon, size: size * 0.5, color: scheme.onPrimaryContainer)
           : Text(initial,
@@ -42,6 +43,11 @@ class Avatar extends StatelessWidget {
                   fontSize: size * 0.4,
                   fontWeight: FontWeight.w700,
                   color: scheme.onPrimaryContainer)),
+    );
+    if (url == null) return avatar(null);
+    return FutureBuilder<String?>(
+      future: Repo.i.readableImage(url!),
+      builder: (_, snap) => avatar(snap.hasData ? snap.data : null),
     );
   }
 }
@@ -168,4 +174,66 @@ Future<XFile?> pickImage(BuildContext context) async {
   );
   if (source == null) return null;
   return _picker.pickImage(source: source, maxWidth: 1280, imageQuality: 80);
+}
+
+
+/// Image URLs are authorized by storage before display.
+class AuthorizedChatImage extends StatefulWidget {
+  final String identifier;
+  final double? width;
+  final BoxFit? fit;
+  const AuthorizedChatImage({super.key, required this.identifier, this.width, this.fit});
+  @override
+  State<AuthorizedChatImage> createState() => _AuthorizedChatImageState();
+}
+class _AuthorizedChatImageState extends State<AuthorizedChatImage> {
+  late Future<String?> _image = Repo.i.readableImage(widget.identifier);
+  @override
+  void didUpdateWidget(covariant AuthorizedChatImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.identifier != widget.identifier) {
+      _image = Repo.i.readableImage(widget.identifier);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String?>(
+    future: _image,
+    builder: (_, snap) {
+      if (snap.connectionState != ConnectionState.done) {
+        return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
+      }
+      if (snap.data == null) {
+        return const SizedBox(height: 120, child: Center(child: Icon(Icons.broken_image_outlined)));
+      }
+      return Image.network(snap.data!, width: widget.width, fit: widget.fit,
+        errorBuilder: (_, e, s) => const SizedBox(height: 120,
+          child: Center(child: Icon(Icons.broken_image_outlined))));
+    });
+}
+
+/// Choose a report reason and submit it to the moderation queue.
+Future<void> reportContent(BuildContext context, String kind, String id) async {
+  const reasons = {
+    'harassment': 'تحرّش أو تنمّر',
+    'spam': 'احتيال أو رسائل مزعجة',
+    'sexual': 'محتوى جنسي',
+    'child_safety': 'استغلال أو إساءة لطفل',
+    'violence': 'عنف أو تهديد',
+    'other': 'سبب آخر',
+  };
+  final reason = await showModalBottomSheet<String>(
+    context: context, showDragHandle: true,
+    builder: (c) => SafeArea(child: ListView(shrinkWrap: true, children: [
+      const ListTile(title: Text('لماذا تبلّغ عن هذا المحتوى؟')),
+      for (final item in reasons.entries)
+        ListTile(title: Text(item.value), onTap: () => Navigator.pop(c, item.key)),
+    ])),
+  );
+  if (reason == null || !context.mounted) return;
+  try {
+    await Repo.i.report(kind, id, reason);
+    if (context.mounted) toast(context, 'تم استلام البلاغ للمراجعة.');
+  } catch (_) {
+    if (context.mounted) toast(context, 'تعذر إرسال البلاغ. حاول مرة أخرى.');
+  }
 }
