@@ -149,4 +149,101 @@ create policy "chat deletion request own" on public.chat_deletion_requests for i
 with check(user_id=(select auth.uid()));
 create policy "chat deletion request read" on public.chat_deletion_requests for select to authenticated
 using (user_id=(select auth.uid()) or (select public.chat_is_admin()));
+
+-- Apply the same terms and block checks to legacy clients calling these RPCs.
+create or replace function public.chat_start_direct(p_other uuid)
+returns uuid language plpgsql security definer set search_path = '' as $
+declare v_id uuid; v_uid uuid := auth.uid(); v_key text;
+begin
+  if v_uid is null then raise exception 'not authenticated'; end if;
+  if not chat_safety_private.has_terms() or public.chat_is_banned() then raise exception 'community access unavailable'; end if;
+  if chat_safety_private.is_blocked(p_other) then raise exception 'contact unavailable'; end if;
+  if p_other = v_uid then raise exception 'cannot chat with yourself'; end if;
+  if not exists (select 1 from public.chat_profiles where id = p_other) then raise exception 'user not found'; end if;
+  v_key := least(v_uid::text, p_other::text) || ':' || greatest(v_uid::text, p_other::text);
+  select id into v_id from public.chat_conversations where direct_key = v_key;
+  if v_id is null then
+    insert into public.chat_conversations (kind, direct_key, created_by)
+    values ('direct', v_key, v_uid) returning id into v_id;
+  end if;
+  insert into public.chat_members (conversation_id, user_id) values (v_id, v_uid), (v_id, p_other)
+  on conflict do nothing;
+  return v_id;
+end $;
+
+
+create or replace function public.chat_create_room(p_name text, p_description text default '', p_password text default null)
+returns uuid language plpgsql security definer set search_path = '' as $
+declare v_id uuid; v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not authenticated'; end if;
+  if not chat_safety_private.has_terms() or public.chat_is_banned() then raise exception 'community access unavailable'; end if;
+  insert into public.chat_conversations (kind, name, description, password_hash, created_by)
+  values ('room', trim(p_name), coalesce(p_description,''),
+          case when coalesce(p_password,'') = '' then null
+               else extensions.crypt(p_password, extensions.gen_salt('bf')) end,
+          v_uid)
+  returning id into v_id;
+  insert into public.chat_members (conversation_id, user_id) values (v_id, v_uid);
+  return v_id;
+end $;
+
+
+create or replace function public.chat_join_room(p_room uuid, p_password text default null)
+returns boolean language plpgsql security definer set search_path = '' as $
+declare v_hash text; v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'not authenticated'; end if;
+  if not chat_safety_private.has_terms() or public.chat_is_banned() then raise exception 'community access unavailable'; end if;
+  select password_hash into v_hash from public.chat_conversations
+   where id = p_room and kind = 'room';
+  if not found then raise exception 'room not found'; end if;
+  if v_hash is not null and not exists (select 1 from public.chat_members where conversation_id = p_room and user_id = v_uid)
+     and (p_password is null or extensions.crypt(p_password, v_hash) <> v_hash) then
+    return false;
+  end if;
+  insert into public.chat_members (conversation_id, user_id) values (p_room, v_uid)
+  on conflict do nothing;
+  return true;
+end $;
+
+
+create or replace function public.chat_my_conversations()
+returns table (id uuid, kind text, title text, image_url text, other_user uuid,
+               last_message text, last_message_at timestamptz, unread int)
+language sql stable security definer set search_path = '' as $
+  select c.id, c.kind,
+         coalesce(case when c.kind = 'direct' then op.name else c.name end, '—') as title,
+         case when c.kind = 'direct' then op.avatar_url else c.image_url end as image_url,
+         op.id as other_user,
+         visible.last_message, coalesce(visible.created_at,c.created_at),
+         (select count(*)::int from public.chat_messages msg
+           where msg.conversation_id = c.id and msg.created_at > me.last_read_at
+             and msg.sender_id <> me.user_id and not chat_safety_private.is_blocked(msg.sender_id)) as unread
+    from public.chat_members me
+    join public.chat_conversations c on c.id = me.conversation_id
+    left join lateral (
+      select p.id, p.name, p.avatar_url from public.chat_members om
+        join public.chat_profiles p on p.id = om.user_id
+       where c.kind = 'direct' and om.conversation_id = c.id and om.user_id <> me.user_id
+       limit 1) op on true
+   left join lateral (
+     select coalesce(nullif(trim(m.body),''),'📷 صورة') last_message,m.created_at
+     from public.chat_messages m where m.conversation_id=c.id
+       and not chat_safety_private.is_blocked(m.sender_id)
+     order by m.created_at desc limit 1
+   ) visible on true
+   where me.user_id = (select auth.uid())
+   and (c.kind <> 'direct' or not chat_safety_private.is_blocked(op.id))
+   order by coalesce(visible.created_at,c.created_at) desc;
+$;
+
+
+-- Terms required to create or alter profile content.
+drop policy "chat profile insert own" on public.chat_profiles;
+create policy "chat profile insert own" on public.chat_profiles for insert to authenticated
+with check(id=(select auth.uid()) and chat_safety_private.has_terms());
+drop policy "chat profile update own" on public.chat_profiles;
+create policy "chat profile update own" on public.chat_profiles for update to authenticated
+using (id=(select auth.uid())) with check(id=(select auth.uid()) and chat_safety_private.has_terms() and not public.chat_is_banned());
 commit;
