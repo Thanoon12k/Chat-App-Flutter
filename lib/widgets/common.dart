@@ -46,7 +46,7 @@ class Avatar extends StatelessWidget {
     );
     if (url == null) return avatar(null);
     return FutureBuilder<String?>(
-      future: Repo.i.readableImage(url!),
+      future: Repo.i.readableImage(url!, allowExternal: true),
       builder: (_, snap) => avatar(snap.hasData ? snap.data : null),
     );
   }
