@@ -60,6 +60,8 @@ class Repo {
         await _db.from('chat_push_tokens').delete().eq('token', t);
       } catch (_) {}
     }
+    _cache.clear();
+    pushToken = null;
     await _db.auth.signOut();
   }
 
@@ -92,6 +94,61 @@ class Repo {
   Future<void> savePushToken(String token) async {
     pushToken = token;
     await _db.rpc('chat_save_push_token', params: {'p_token': token});
+  }
+
+  // ---------- community safety ----------
+  Future<bool> hasAcceptedTerms() async =>
+      await _db.from('chat_terms_acceptance').select('user_id').eq('user_id', myId)
+          .maybeSingle() != null;
+
+  Future<void> acceptTerms() async {
+    await _db.from('chat_terms_acceptance').insert({'user_id': myId, 'version': 1});
+  }
+
+  Future<void> report(String kind, String id, String reason) async {
+    await _db.from('chat_reports').insert({
+      'reporter_id': myId, 'target_kind': kind, 'target_id': id, 'reason': reason,
+    });
+  }
+
+  Future<bool> hasBlocked(String id) async =>
+      await _db.from('chat_blocks').select('blocked_id').eq('blocker_id', myId)
+          .eq('blocked_id', id).maybeSingle() != null;
+
+  Future<void> setBlocked(String id, bool blocked) async {
+    if (blocked) {
+      if (!await hasBlocked(id)) {
+        await _db.from('chat_blocks').insert({'blocker_id': myId, 'blocked_id': id});
+      }
+    } else {
+      await _db.from('chat_blocks').delete().eq('blocker_id', myId).eq('blocked_id', id);
+    }
+    _cache.remove(id);
+  }
+
+  Future<void> requestDeletion() async {
+    final existing = await _db.from('chat_deletion_requests').select('user_id')
+        .eq('user_id', myId).maybeSingle();
+    if (existing == null) {
+      await _db.from('chat_deletion_requests').insert({'user_id': myId});
+    }
+  }
+
+  /// Historic public URLs are retained only as stable identifiers. For this
+  /// project's storage use an expiring authenticated URL. No fallback to the
+  /// historic public URL on authorization or network failure.
+  Future<String?> readableImage(String value, {bool allowExternal = false}) async {
+    final url = Uri.tryParse(value);
+    if (url == null || url.scheme != 'https') return null;
+    final base = Uri.parse(AppConfig.supabaseUrl);
+    const prefix = '/storage/v1/object/public/chat-media/';
+    if (url.origin != base.origin || !url.path.startsWith(prefix)) {
+      return allowExternal ? value : null;
+    }
+    final path = url.path.substring(prefix.length);
+    if (!RegExp(r'^[0-9a-f-]+/(msg|avatar)-[0-9]+\.(jpg|png|webp|gif)$')
+        .hasMatch(path)) return null;
+    return _db.storage.from(AppConfig.mediaBucket).createSignedUrl(path, 120);
   }
 
   // ---------- profiles ----------

@@ -84,7 +84,10 @@ class _ChatScreenState extends State<ChatScreen> {
       context, MaterialPageRoute(builder: (_) => ProfileScreen(userId: id)));
 
   Future<void> _messageMenu(Message m) async {
-    if (m.senderId != _me) return;
+    if (m.senderId != _me) {
+      await reportContent(context, 'message', m.id.toString());
+      return;
+    }
     final del = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -137,6 +140,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final chat = widget.chat;
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          if (chat.isRoom) IconButton(tooltip: 'الإبلاغ عن الغرفة', icon: const Icon(Icons.flag_outlined),
+            onPressed: () => reportContent(context, 'room', chat.id)),
+        ],
         titleSpacing: 0,
         title: InkWell(
           onTap: _info,
@@ -297,21 +304,10 @@ class _Bubble extends StatelessWidget {
                 onTap: () => _viewImage(context, message.imageUrl!),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: Image.network(
-                    message.imageUrl!,
+                  child: AuthorizedChatImage(
+                    identifier: message.imageUrl!,
                     width: maxW,
                     fit: BoxFit.cover,
-                    loadingBuilder: (_, child, p) => p == null
-                        ? child
-                        : SizedBox(
-                            height: 200,
-                            width: maxW,
-                            child: const Center(
-                                child: CircularProgressIndicator())),
-                    errorBuilder: (_, __, ___) => const SizedBox(
-                        height: 120,
-                        child:
-                            Center(child: Icon(Icons.broken_image_outlined))),
                   ),
                 ),
               ),
@@ -373,7 +369,7 @@ class _Bubble extends StatelessWidget {
           backgroundColor: Colors.black,
           appBar: AppBar(
               backgroundColor: Colors.black, foregroundColor: Colors.white),
-          body: Center(child: InteractiveViewer(child: Image.network(url))),
+          body: Center(child: InteractiveViewer(child: AuthorizedChatImage(identifier: url))),
         ),
       ),
     );

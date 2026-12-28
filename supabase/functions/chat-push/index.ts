@@ -42,8 +42,18 @@ Deno.serve(async (req) => {
       db.from("chat_profiles").select("name").eq("id", record.sender_id).single(),
       db.from("chat_members").select("user_id").eq("conversation_id", record.conversation_id),
     ]);
-    userIds = (members ?? []).map((m) => m.user_id).filter((id) => id !== record.sender_id);
-    const text = (record.body ?? "").trim() || "📷 صورة";
+    // Blocks are symmetric for delivery. Fail closed if the safety table
+    // cannot be read; do not send a blocked user's content via notification.
+    const [{ data: blockedBySender, error: e1 }, { data: blockedSender, error: e2 }] = await Promise.all([
+      db.from("chat_blocks").select("blocked_id").eq("blocker_id", record.sender_id),
+      db.from("chat_blocks").select("blocker_id").eq("blocked_id", record.sender_id),
+    ]);
+    if (e1 || e2) return Response.json({ skipped: "safety unavailable" }, { status: 503 });
+    const excluded = new Set([record.sender_id,
+      ...(blockedBySender ?? []).map((b) => b.blocked_id),
+      ...(blockedSender ?? []).map((b) => b.blocker_id)]);
+    userIds = (members ?? []).map((m) => m.user_id).filter((id) => !excluded.has(id));
+    const text = 'رسالة جديدة';
     const who = sender?.name ?? "";
     push = conv?.kind === "room"
       ? { title: conv.name, body: `${who}: ${text}`, data: { conversation_id: record.conversation_id } }

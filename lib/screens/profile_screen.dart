@@ -162,6 +162,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _toggleBlock() async {
+    try {
+      final blocked = await Repo.i.hasBlocked(widget.userId);
+      if (!mounted) return;
+      final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+        title: Text(blocked ? 'إلغاء الحظر؟' : 'حظر هذا المستخدم؟'),
+        content: Text(blocked ? 'يمكنه مراسلتك مجدداً.' : 'تتوقف المحادثة المباشرة معه وتُخفى رسائله.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('تأكيد'))],
+      ));
+      if (ok != true || !mounted) return;
+      await Repo.i.setBlocked(widget.userId, !blocked);
+      if (!mounted) return;
+      toast(context, blocked ? 'تم إلغاء الحظر' : 'تم حظر المستخدم');
+    } catch (e) {
+      if (mounted) toast(context, errorText(e));
+    }
+  }
+
+  Future<void> _requestDeletion() async {
+    final ok = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
+      title: const Text('طلب حذف الحساب والبيانات'),
+      content: const Text('سيُرسل طلب حذف حسابك وملفك ورسائلك وصورك والبيانات المرتبطة إلى الإدارة. سيُوقف نشر محتوى جديد من حسابك أثناء المعالجة. الطلب ليس حذفاً فورياً.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('إرسال طلب الحذف'))],
+    ));
+    if (ok != true || !mounted) return;
+    try {
+      await Repo.i.requestDeletion();
+      if (mounted) toast(context, 'تم استلام طلب الحذف للمراجعة.');
+    } catch (_) {
+      if (mounted) toast(context, 'تعذر إرسال الطلب. حاول مرة أخرى.');
+    }
+  }
+
   Future<void> _signOut() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -193,7 +228,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             PopupMenuButton<int>(
               onSelected: (v) => v == 0
                   ? _edit()
-                  : v == 3
+                  : v == 4
+                      ? _requestDeletion()
+                      : v == 3
                       ? _testNotification()
                       : v == 2
                       ? Navigator.push(
@@ -220,12 +257,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         leading: Icon(Icons.edit_outlined),
                         title: Text('تعديل'))),
                 const PopupMenuItem(
+                    value: 4,
+                    child: ListTile(
+                        leading: Icon(Icons.delete_forever_outlined),
+                        title: Text('طلب حذف الحساب والبيانات'))),
+                const PopupMenuItem(
                     value: 1,
                     child: ListTile(
                         leading: Icon(Icons.logout_rounded),
                         title: Text('تسجيل الخروج'))),
               ],
-            ),
+            )
+          else ...[
+            IconButton(tooltip: 'الإبلاغ عن المستخدم', icon: const Icon(Icons.flag_outlined),
+              onPressed: () => reportContent(context, 'profile', widget.userId)),
+            IconButton(tooltip: 'حظر أو إلغاء حظر المستخدم', icon: const Icon(Icons.block_rounded),
+              onPressed: _toggleBlock),
+          ],
         ],
       ),
       body: p == null
@@ -320,7 +368,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             subtitle: Text(c.body),
                             onLongPress: (_isMe || c.author.id == Repo.i.myId)
                                 ? () => _deleteComment(c)
-                                : null,
+                                : () => reportContent(context, 'comment', c.id.toString()),
+                            trailing: c.author.id == Repo.i.myId ? null : IconButton(
+                              tooltip: 'الإبلاغ عن التعليق', icon: const Icon(Icons.flag_outlined),
+                              onPressed: () => reportContent(context, 'comment', c.id.toString())),
                           ),
                     ],
                   ),

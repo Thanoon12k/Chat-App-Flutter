@@ -89,6 +89,7 @@
     <button data-tab="rooms">الغرف</button>
     <button data-tab="messages">الرسائل</button>
     <button data-tab="broadcasts">البث</button>
+    <button data-tab="safety">البلاغات والحذف</button>
   </nav>
   <main>
     <div id="tab-overview">
@@ -129,6 +130,10 @@
       </div>
     </div>
 
+    <div id="tab-safety" class="hidden">
+      <div class="card"><h2>بلاغات المجتمع</h2><button class="btn plain sm" id="refreshSafety">تحديث</button><div class="table-wrap" id="reports"></div></div>
+      <div class="card"><h2>طلبات حذف الحساب</h2><p>يلزم حذف حساب المصادقة ووسائطه بواسطة الإجراء الآمن المعتمد. حذف الملف الشخصي فقط لا يكفي.</p><div class="table-wrap" id="deletionRequests"></div></div>
+    </div>
     <div id="tab-broadcasts" class="hidden">
       <div class="card">
         <h2>إرسال بث</h2>
@@ -237,13 +242,47 @@ async function gate(session) {
 }
 
 // ---------- tabs ----------
-const loaders = { overview: loadOverview, users: loadUsers, rooms: loadRooms, messages: loadMessages, broadcasts: loadBroadcasts };
+const loaders = { overview: loadOverview, users: loadUsers, rooms: loadRooms, messages: loadMessages, broadcasts: loadBroadcasts, safety: loadSafety };
 function show(tab) {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   Object.keys(loaders).forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== tab));
   loaders[tab]();
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.tab) show(e.target.dataset.tab); };
+
+
+// ---------- community safety ----------
+async function loadSafety() {
+  const reports = await run(db.from('chat_reports').select('*').order('created_at',{ascending:true}).limit(500));
+  $('reports').innerHTML = table(['النوع','المعرّف','السبب','الوقت','الحالة',''], reports.map(r=>`
+    <tr><td>${esc(r.target_kind)}</td><td>${esc(r.target_id)}</td><td>${esc(r.reason)}</td>
+    <td>${fmt(r.created_at)}</td><td>${esc(r.state)}</td><td>
+    <button class="btn plain sm" data-review-report="${r.id}">عرض</button>
+    <button class="btn plain sm" data-resolve-report="${r.id}">إغلاق بعد المعالجة</button></td></tr>`));
+  const requests = await run(db.from('chat_deletion_requests').select('user_id,requested_at').order('requested_at',{ascending:true}).limit(500));
+  $('deletionRequests').innerHTML = table(['الحساب','تاريخ الطلب'], requests.map(r=>`
+    <tr><td>${esc(r.user_id)}</td><td>${fmt(r.requested_at)}</td></tr>`));
+}
+$('refreshSafety').onclick = loadSafety;
+$('reports').onclick = async e => {
+  const id = Number(e.target.dataset.reviewReport || e.target.dataset.resolveReport);
+  if (!Number.isSafeInteger(id) || id<1) return;
+  if (e.target.dataset.resolveReport) {
+    if (confirm('هل أُنجزت مراجعة البلاغ والإجراء المناسب؟')) {
+      await run(db.from('chat_reports').update({state:'resolved'}).eq('id',id));
+      await loadSafety();
+    }
+    return;
+  }
+  const r = await run(db.from('chat_reports').select('*').eq('id',id).single());
+  const names = {message:'chat_messages',profile:'chat_profiles',comment:'chat_profile_comments',room:'chat_conversations'};
+  const fields = {message:'id,body,sender_id',profile:'id,name,bio',comment:'id,body,author_id',room:'id,name,description'};
+  if (!names[r.target_kind]) return;
+  const target = await run(db.from(names[r.target_kind]).select(fields[r.target_kind]).eq('id',r.target_id).maybeSingle());
+  alert(JSON.stringify({report:r.reason,content:target}, null, 2));
+  await run(db.from('chat_reports').update({state:'reviewed'}).eq('id',id));
+  await loadSafety();
+};
 
 // ---------- shared lookups ----------
 async function allProfiles() {
@@ -312,11 +351,13 @@ $('roomForm').onsubmit = async (e) => {
 
 async function loadRooms() {
   roomsCache = await run(db.from('chat_conversations')
-    .select('id,name,description,password_hash,created_at,last_message_at,chat_members(count),chat_messages(count)')
+    .select('id,name,description,created_at,last_message_at,chat_members(count),chat_messages(count)')
     .eq('kind', 'room').order('last_message_at', { ascending: false }));
+  const lockState = new Map((await run(db.rpc('chat_rooms_directory'))).map(r => [r.id, r.has_password]));
+  for (const room of roomsCache) room.has_password = lockState.get(room.id);
   $('rooms').innerHTML = table(['الغرفة', 'الأعضاء', 'الرسائل', 'آخر نشاط', ''], roomsCache.map((r) => `
     <tr>
-      <td><b>${esc(r.name)}</b> ${r.password_hash ? '<span class="pill">🔒 محمية</span>' : ''}<div class="muted">${esc(r.description)}</div></td>
+      <td><b>${esc(r.name)}</b> ${r.has_password ? '<span class="pill">🔒 محمية</span>' : ''}<div class="muted">${esc(r.description)}</div></td>
       <td>${r.chat_members[0]?.count ?? 0}</td>
       <td>${r.chat_messages[0]?.count ?? 0}</td>
       <td class="muted">${fmt(r.last_message_at)}</td>
@@ -337,7 +378,7 @@ $('rooms').onclick = async (e) => {
   if (b.dataset.edit) {
     editing = room;
     $('editName').value = room.name; $('editDesc').value = room.description; $('editUnlock').checked = false;
-    $('editUnlock').parentElement.classList.toggle('hidden', !room.password_hash);
+    $('editUnlock').parentElement.classList.toggle('hidden', !room.has_password);
     editDlg.showModal();
   }
   if (b.dataset.delRoom) {
@@ -402,7 +443,7 @@ function messageTable(rows, withDelete = true) {
     <tr>
       <td>${av(m.sender)}${esc(m.sender?.name)}</td>
       <td class="muted">${m.conv?.kind === 'room' ? '# ' + esc(m.conv.name) : 'خاصة'}</td>
-      <td class="msg-body">${m.image_url ? `<a href="${esc(m.image_url)}" target="_blank"><img src="${esc(m.image_url)}" alt=""></a>` : ''}${esc(m.body)}</td>
+      <td class="msg-body">${m.image_url ? '<span>📷 صورة خاصة</span>' : ''}${esc(m.body)}</td>
       <td class="muted">${fmt(m.created_at)}</td>
       ${withDelete ? `<td class="actions"><button class="btn plain sm" data-del-msg="${m.id}">حذف</button></td>` : ''}
     </tr>`), 'لا توجد رسائل');
