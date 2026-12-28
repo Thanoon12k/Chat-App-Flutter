@@ -163,6 +163,25 @@ with check(user_id=(select auth.uid()));
 create policy "chat deletion request read" on public.chat_deletion_requests for select to authenticated
 using (user_id=(select auth.uid()) or (select public.chat_is_admin()));
 
+-- Pending deletion freezes further app content and Storage writes while a
+-- verified request is processed. Deletion and report controls stay available.
+create or replace function chat_safety_private.has_terms()
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select exists(select 1 from public.chat_terms_acceptance t
+    where t.user_id=(select auth.uid()) and t.version=1)
+    and not exists(select 1 from public.chat_deletion_requests d
+    where d.user_id=(select auth.uid()))
+$$;
+drop policy "chat media upload own folder" on storage.objects;
+create policy "chat media upload own folder" on storage.objects for insert to authenticated
+with check (bucket_id='chat-media' and (storage.foldername(name))[1]=(select auth.uid())::text
+  and chat_safety_private.has_terms() and not public.chat_is_banned());
+drop policy "chat media update own" on storage.objects;
+create policy "chat media update own" on storage.objects for update to authenticated
+using (bucket_id='chat-media' and owner_id=(select auth.uid())::text and chat_safety_private.has_terms())
+with check(bucket_id='chat-media' and owner_id=(select auth.uid())::text
+  and (storage.foldername(name))[1]=(select auth.uid())::text and chat_safety_private.has_terms());
+
 -- Apply the same terms and block checks to legacy clients calling these RPCs.
 create or replace function public.chat_start_direct(p_other uuid)
 returns uuid language plpgsql security definer set search_path = '' as $$
