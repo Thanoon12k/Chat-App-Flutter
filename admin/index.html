@@ -351,11 +351,13 @@ $('roomForm').onsubmit = async (e) => {
 
 async function loadRooms() {
   roomsCache = await run(db.from('chat_conversations')
-    .select('id,name,description,password_hash,created_at,last_message_at,chat_members(count),chat_messages(count)')
+    .select('id,name,description,created_at,last_message_at,chat_members(count),chat_messages(count)')
     .eq('kind', 'room').order('last_message_at', { ascending: false }));
+  const lockState = new Map((await run(db.rpc('chat_rooms_directory'))).map(r => [r.id, r.has_password]));
+  for (const room of roomsCache) room.has_password = lockState.get(room.id);
   $('rooms').innerHTML = table(['الغرفة', 'الأعضاء', 'الرسائل', 'آخر نشاط', ''], roomsCache.map((r) => `
     <tr>
-      <td><b>${esc(r.name)}</b> ${r.password_hash ? '<span class="pill">🔒 محمية</span>' : ''}<div class="muted">${esc(r.description)}</div></td>
+      <td><b>${esc(r.name)}</b> ${r.has_password ? '<span class="pill">🔒 محمية</span>' : ''}<div class="muted">${esc(r.description)}</div></td>
       <td>${r.chat_members[0]?.count ?? 0}</td>
       <td>${r.chat_messages[0]?.count ?? 0}</td>
       <td class="muted">${fmt(r.last_message_at)}</td>
@@ -376,7 +378,7 @@ $('rooms').onclick = async (e) => {
   if (b.dataset.edit) {
     editing = room;
     $('editName').value = room.name; $('editDesc').value = room.description; $('editUnlock').checked = false;
-    $('editUnlock').parentElement.classList.toggle('hidden', !room.password_hash);
+    $('editUnlock').parentElement.classList.toggle('hidden', !room.has_password);
     editDlg.showModal();
   }
   if (b.dataset.delRoom) {
