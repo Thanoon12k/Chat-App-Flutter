@@ -118,7 +118,7 @@ class _TermsGateState extends State<_TermsGate> {
 }
 
 class _ProfileGate extends StatefulWidget {
-  const _ProfileGate({super.key});
+  const _ProfileGate();
 
   @override
   State<_ProfileGate> createState() => _ProfileGateState();
@@ -185,7 +185,7 @@ class _BannedScreen extends StatelessWidget {
 Future<void> _deleteRequest(BuildContext context) async {
   final confirmed = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
     title: const Text('طلب حذف الحساب والبيانات'),
-    content: const Text('إرسال طلب حذف حسابك والبيانات المرتبطة إلى الإدارة. الطلب ليس حذفاً فورياً.'),
+    content: const Text('إرسال طلب حذف حسابك والبيانات المرتبطة إلى الإدارة. سيُوقف نشر محتوى جديد من حسابك أثناء المعالجة. الطلب ليس حذفاً فورياً.'),
     actions: [TextButton(onPressed: () => Navigator.pop(d,false), child: const Text('إلغاء')),
       FilledButton(onPressed: () => Navigator.pop(d,true), child: const Text('إرسال الطلب'))],
   ));
