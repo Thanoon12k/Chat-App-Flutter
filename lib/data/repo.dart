@@ -137,14 +137,21 @@ class Repo {
   /// Historic public URLs are retained only as stable identifiers. For this
   /// project's storage use an expiring authenticated URL. No fallback to the
   /// historic public URL on authorization or network failure.
-  Future<String?> readableImage(String value) async {
+  Future<String?> readableImage(String value, {bool allowExternal = false}) async {
     final url = Uri.tryParse(value);
     if (url == null || url.scheme != 'https') return null;
     final base = Uri.parse(AppConfig.supabaseUrl);
     const prefix = '/storage/v1/object/public/chat-media/';
-    if (url.origin != base.origin || !url.path.startsWith(prefix)) return value;
+    if (url.origin != base.origin || !url.path.startsWith(prefix)) {
+      return allowExternal ? value : null;
+    }
     final path = url.path.substring(prefix.length);
-    if (!RegExp(r'^[0-9a-f-]+/(msg|avatar)-[0-9]+\.(jpg|png|webp|gif)
+    if (!RegExp(r'^[0-9a-f-]+/(msg|avatar)-[0-9]+\.(jpg|png|webp|gif)$')
+        .hasMatch(path)) return null;
+    return _db.storage.from(AppConfig.mediaBucket).createSignedUrl(path, 120);
+  }
+
+  // ---------- profiles ----------
   final Map<String, Profile> _cache = {};
 
   Future<Profile?> myProfile() => profile(myId, fresh: true);
