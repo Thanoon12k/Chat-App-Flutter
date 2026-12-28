@@ -4,6 +4,9 @@ on:
     branches: [main]
   push:
     branches: ['play-readiness/chat-safety']
+concurrency:
+  group: chat-safety-staging-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
