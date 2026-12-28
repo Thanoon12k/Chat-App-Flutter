@@ -40,6 +40,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003'
 do $$begin
 if exists(select 1 from storage.objects where bucket_id='chat-media') then raise exception 'outsider sees conversation media'; end if;
 if exists(select 1 from chat_messages) then raise exception 'outsider sees messages'; end if;
+update chat_profiles set avatar_url='https://synthetic.test/storage/v1/object/public/chat-media/00000000-0000-0000-0000-000000000001/msg-123.jpg' where id=auth.uid();
+if exists(select 1 from storage.objects where bucket_id='chat-media') then raise exception 'forged avatar exposed private media'; end if;
 begin insert into chat_reports(reporter_id,target_kind,target_id,reason)
  values(auth.uid(),'message','1','spam'); raise exception 'outsider report accepted';
 exception when insufficient_privilege then null; end;
