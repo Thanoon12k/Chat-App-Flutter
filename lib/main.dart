@@ -53,10 +53,67 @@ class AuthGate extends StatelessWidget {
       builder: (context, _) {
         final user = auth.currentUser;
         if (user == null) return const AuthScreen();
-        return _ProfileGate(key: ValueKey(user.id));
+        return _TermsGate(key: ValueKey(user.id));
       },
     );
   }
+}
+
+/// Users must agree to rules before posting to the community (including
+/// existing accounts). A refused or unavailable gate fails closed.
+class _TermsGate extends StatefulWidget {
+  const _TermsGate({super.key});
+  @override
+  State<_TermsGate> createState() => _TermsGateState();
+}
+
+class _TermsGateState extends State<_TermsGate> {
+  late Future<bool> _accepted = Repo.i.hasAcceptedTerms();
+  bool _agreed = false;
+  bool _busy = false;
+
+  Future<void> _accept() async {
+    setState(() => _busy = true);
+    try {
+      await Repo.i.acceptTerms();
+      if (mounted) setState(() => _accepted = Repo.i.hasAcceptedTerms());
+    } catch (_) {
+      if (mounted) toast(context, 'تعذر حفظ الموافقة، أعد المحاولة');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _accepted,
+    builder: (context, snap) {
+      if (snap.connectionState != ConnectionState.done) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (snap.data == true) return const _ProfileGate();
+      return Scaffold(
+        appBar: AppBar(title: const Text('قواعد مجتمع دردشة')),
+        body: SafeArea(child: ListView(padding: const EdgeInsets.all(24), children: [
+          const Text('هذا المجتمع للبالغين 18 سنة فأكثر.'),
+          const SizedBox(height: 16),
+          const Text('نمنع التنمر والتحرش والتهديد والعنف والكراهية والاحتيال والرسائل المزعجة والمحتوى الجنسي واستغلال الأطفال أو الإساءة إليهم جنسياً بأي شكل. لا تنشر معلومات الآخرين أو صورهم دون إذن.'),
+          const SizedBox(height: 16),
+          const Text('يمكنك الإبلاغ عن المخالفات وحظر المستخدمين. قد تراجع الإدارة البلاغات وتحذف المحتوى المخالف أو توقف الحسابات. لا تشارك معلومات حساسة في المحادثات.'),
+          const SizedBox(height: 16),
+          if (snap.hasError) FilledButton.tonal(
+            onPressed: () => setState(() => _accepted = Repo.i.hasAcceptedTerms()),
+            child: const Text('تعذر التحقق، إعادة المحاولة')),
+          if (!snap.hasError) ...[
+            CheckboxListTile(value: _agreed, onChanged: (v) => setState(() => _agreed = v ?? false),
+              title: const Text('أنا بالغ وأوافق على قواعد المجتمع')),
+            FilledButton(onPressed: _agreed && !_busy ? _accept : null, child: const Text('أوافق وأتابع')),
+          ],
+          TextButton(onPressed: Repo.i.signOut, child: const Text('تسجيل الخروج')),
+        ])),
+      );
+    },
+  );
 }
 
 class _ProfileGate extends StatefulWidget {
