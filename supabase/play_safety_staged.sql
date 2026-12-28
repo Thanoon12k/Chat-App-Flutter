@@ -75,12 +75,12 @@ using (bucket_id='chat-media' and (
   owner_id=(select auth.uid())::text
   or (select public.chat_is_admin())
   or exists (select 1 from public.chat_profiles p
-             where chat_safety_private.media_path(p.avatar_url)=name
-                and name like p.id::text || '/avatar-%'
+             where chat_safety_private.media_path(p.avatar_url)=storage.objects.name
+                and storage.objects.name like p.id::text || '/avatar-%'
                 and not chat_safety_private.is_blocked(p.id))
   or exists (select 1 from public.chat_messages msg
-             where chat_safety_private.media_path(msg.image_url)=name
-               and name like msg.sender_id::text || '/msg-%'
+             where chat_safety_private.media_path(msg.image_url)=storage.objects.name
+               and storage.objects.name like msg.sender_id::text || '/msg-%'
                and public.chat_is_member(msg.conversation_id)
                and not chat_safety_private.is_blocked(msg.sender_id))
 ));
